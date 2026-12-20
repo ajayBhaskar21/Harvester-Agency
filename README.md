@@ -100,7 +100,7 @@ The farmer message has no record number. It shows the harvest date and time.
 
 ## Google Sheet daily activity log
 
-Every day after `SHEET_SYNC_HOUR` (server local time, default `22` = 10 PM), the server appends that day's new harvest records of each admin to a Google Sheet. On Vercel, the cron job `api/cron/sheet.js` does this once a day instead (see Deployment notes). Columns: **Date & Time, Farmer Name, Phone, Acres, Amount, Machine Name**.
+Every day after `SHEET_SYNC_HOUR` (server local time, default `22` = 10 PM), the server appends that day's new harvest records of each admin to a Google Sheet. On Vercel, the cron job `server/src/routes/cron.js` does this once a day instead (see Deployment notes). Columns: **Date & Time, Farmer Name, Phone, Acres, Amount, Machine Name**.
 
 The webhook URL and secret are set once in `server/.env`, so all admins send rows to the same sheet. Each admin's sent records are tracked separately. To use a different sheet for each admin, add a per-admin webhook setting.
 
@@ -192,14 +192,14 @@ server/
     middleware/auth.js    JWT middleware, async handler, HttpError
     utils/helpers.js      totals, WhatsApp message (date + time), rollups, settlement sync
     services/             activitySheet.js (daily Google Sheet sync + scheduler)
-    routes/               auth, dashboard, farmers, machines, harvestRecords, settlements, expenses, activityLog
+    routes/               auth, dashboard, farmers, machines, harvestRecords, settlements, expenses, activityLog, cron
     ensureAdmin.js        create the first admin account from .env (no demo data)
     resetData.js          delete all data, keep admin logins (npm run reset-data)
     migrateOwners.js      one-time owner migration for old data (npm run migrate-owners)
     addAdmin.js           create another admin user
     syncSheet.js          manual Google Sheet sync (npm run sync-sheet)
     index.js              local Express server (app.listen)
-    app.js                Express app (routes + error handler), used by index.js and api/index.js
+    app.js                Express app (routes + error handler), used by index.js and Vercel
 client/
   src/
     pages/                Login, Dashboard, Farmers, FarmerDetail, Machines, AddHarvestRecord,
@@ -207,10 +207,7 @@ client/
                           SettlementDetail, MachineExpenses
     components/           Layout (sidebar + mobile bottom nav), Common (Modal, alerts, pills)
     api.js, auth.jsx, utils.js, styles.css
-api/
-  index.js                Vercel function: all /api/* requests
-  cron/sheet.js           Vercel cron: daily Google Sheet sync
-vercel.json               Vercel build, rewrite and cron config
+vercel.json               Vercel services config (client + server), routing and cron
 package.json              root scripts
 ```
 
@@ -218,7 +215,9 @@ package.json              root scripts
 
 ### Vercel (client and server together)
 
-Import the repo root in Vercel. `vercel.json` already sets the install command, build command (`client/dist`) and the SPA rewrite, so you do not need to change the build settings.
+Import the repo root in Vercel. `vercel.json` defines two Vercel Services: `client` (Vite) and `server` (Express, entry `server/src/app.js`). Vercel sends `/api/*` to the server service and all other paths to the client service. You do not need to change the build settings.
+
+If the project already exists, set the framework preset to **Services** in **Settings → Build and Deployment**. New imports pick it automatically.
 
 Set these environment variables in Vercel → Settings → Environment Variables:
 
@@ -232,11 +231,11 @@ Set these environment variables in Vercel → Settings → Environment Variables
 | `CRON_SECRET` | long random string (protects the cron URL) |
 | `GOOGLE_SHEET_WEBHOOK_URL`, `GOOGLE_SHEET_WEBHOOK_SECRET`, `SHEET_SYNC_HOUR` | only for the daily Sheet log |
 
-The client calls `/api` on the same domain, so `VITE_API_URL` and `CLIENT_ORIGIN` are not needed.
+The client calls `/api` on the same domain, so `VITE_API_URL`, `CLIENT_ORIGIN` and service bindings are not needed. The client does not call the server by an internal URL.
 
 **Daily Sheet sync:** `vercel.json` has a cron for `/api/cron/sheet` at `30 16 * * *` (UTC), which is 10:00 PM in India. Change the schedule if you need another time. Hobby plan allows one cron run per day. `SHEET_SYNC_HOUR` is used only by the local server timer.
 
-**Limits to know:** Vercel runs the API as a function that starts per request (cold start). Logout revocation is kept in memory (`server/src/utils/tokenStore.js`), so on Vercel a logged-out token can stay valid until it expires (7 days). Set a smaller `JWT_EXPIRES_IN` if you want shorter sessions.
+**Limits to know:** Vercel runs the server as a function that starts per request (cold start). Logout revocation is kept in memory (`server/src/utils/tokenStore.js`), so on Vercel a logged-out token can stay valid until it expires (7 days). Set a smaller `JWT_EXPIRES_IN` if you want shorter sessions.
 
 ### Local
 

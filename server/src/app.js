@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
-import { usingMemoryDb } from './config/db.js';
+import { ensureDb, usingMemoryDb } from './config/db.js';
+import { ensureAdmin } from './ensureAdmin.js';
 import { HttpError, requireAuth } from './middleware/auth.js';
 import authRoutes from './routes/auth.js';
 import dashboardRoutes from './routes/dashboard.js';
@@ -10,9 +11,26 @@ import harvestRecordsRoutes from './routes/harvestRecords.js';
 import settlementsRoutes from './routes/settlements.js';
 import expensesRoutes from './routes/expenses.js';
 import activityLogRoutes from './routes/activityLog.js';
+import cronRoutes from './routes/cron.js';
 
 const app = express();
 app.use(express.json({ limit: '1mb' }));
+
+// Connect to MongoDB and make sure the first admin exists.
+// This runs once per server start (local) or per function instance (Vercel).
+let initPromise = null;
+app.use((req, res, next) => {
+  if (!initPromise) {
+    initPromise = (async () => {
+      await ensureDb();
+      await ensureAdmin();
+    })().catch((err) => {
+      initPromise = null;
+      throw err;
+    });
+  }
+  initPromise.then(() => next(), next);
+});
 
 const allowedOrigins = (process.env.CLIENT_ORIGIN || 'http://localhost:5173,http://127.0.0.1:5173')
   .split(',')
@@ -39,6 +57,7 @@ app.use('/api/harvest-records', requireAuth, harvestRecordsRoutes);
 app.use('/api/machine-settlements', requireAuth, settlementsRoutes);
 app.use('/api/expenses', requireAuth, expensesRoutes);
 app.use('/api/activity-log', requireAuth, activityLogRoutes);
+app.use('/api/cron', cronRoutes);
 
 app.use('/api', (req, res) => res.status(404).json({ message: `API route not found: ${req.method} ${req.originalUrl}` }));
 
