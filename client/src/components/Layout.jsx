@@ -48,6 +48,10 @@ export default function Layout() {
 
   const userInitials = initials(user?.name || 'Admin');
 
+  const fullName = (user?.name || 'Admin').trim();
+  const firstName = fullName.split(/\s+/)[0];
+  const shortName = fullName.length <= 10 ? fullName : firstName.length <= 10 ? firstName : `${firstName.slice(0, 8)}…`;
+
   const navLinks = (variant) =>
     NAV.map((item) =>
       item.cta && variant === 'drawer' ? null : (
@@ -70,9 +74,9 @@ export default function Layout() {
           <div className="brand-badge">
             <i className="bi bi-flower1" />
           </div>
-          <div>
-            <div className="brand-name">Harvester</div>
-            <div className="brand-sub">Agency Manager</div>
+          <div className="min-w-0">
+            <div className="brand-name text-truncate">{shortName}</div>
+            <div className="brand-sub">Harvester Agency</div>
           </div>
           <button type="button" className="btn-close-farm side-close" onClick={() => setOpen(false)} aria-label="Close menu">
             <i className="bi bi-x-lg" />
