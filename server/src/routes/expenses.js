@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import Expense from '../models/Expense.js';
 import Machine from '../models/Machine.js';
 import { asyncHandler, HttpError } from '../middleware/auth.js';
-import { round2, syncSettlement } from '../utils/helpers.js';
+import { istDayEnd, istDayStart, parseISTDateTime, round2, syncSettlement } from '../utils/helpers.js';
 
 const router = express.Router();
 const CATEGORIES = ['DIESEL', 'REPAIRS', 'MAINTENANCE', 'TRANSPORT', 'DRIVER', 'OTHER'];
@@ -24,7 +24,7 @@ function parseExpenseBody(body, { partial = false } = {}) {
     out.amount = round2(amount);
   }
   if (!partial || body.expenseDate !== undefined) {
-    const d = new Date(body.expenseDate);
+    const d = parseISTDateTime(body.expenseDate);
     if (!body.expenseDate || Number.isNaN(d.getTime())) throw new HttpError(400, 'A valid expense date is required.');
     out.expenseDate = d;
   }
@@ -42,8 +42,8 @@ router.get(
     if (CATEGORIES.includes(category)) filter.category = category;
     if (from || to) {
       filter.expenseDate = {};
-      if (from) filter.expenseDate.$gte = new Date(from + 'T00:00:00.000');
-      if (to) filter.expenseDate.$lte = new Date(to + 'T23:59:59.999');
+      if (from) filter.expenseDate.$gte = istDayStart(String(from));
+      if (to) filter.expenseDate.$lte = istDayEnd(String(to));
     }
     const expenses = await Expense.find(filter).populate('machine', 'name ownership ownerName').sort({ expenseDate: -1, createdAt: -1 });
     res.json(expenses);

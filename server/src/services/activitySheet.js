@@ -1,7 +1,7 @@
 import HarvestRecord from '../models/HarvestRecord.js';
 import SheetSync from '../models/SheetSync.js';
 import User from '../models/User.js';
-import { formatDateTime } from '../utils/helpers.js';
+import { formatDateTime, istDateStr, istDayEnd, istDayStart, toIST } from '../utils/helpers.js';
 
 /** True for a real calendar date in YYYY-MM-DD form. */
 export function isValidDateStr(s) {
@@ -11,10 +11,9 @@ export function isValidDateStr(s) {
   return d.getFullYear() === Number(m[1]) && d.getMonth() === Number(m[2]) - 1 && d.getDate() === Number(m[3]);
 }
 
-// Local date as YYYY-MM-DD (server time zone).
+// IST date as YYYY-MM-DD. The server runs in UTC on Vercel, so never use local time.
 export function localDateStr(d = new Date()) {
-  const x = new Date(d);
-  return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+  return istDateStr(d);
 }
 
 /**
@@ -25,8 +24,8 @@ export async function buildEntriesForDay(dateStr, ownerId) {
   if (!ownerId) throw new Error('ownerId is required.');
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || ''));
   if (!m) throw new Error('Use date format YYYY-MM-DD.');
-  const start = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 0, 0, 0, 0);
-  const end = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 23, 59, 59, 999);
+  const start = istDayStart(dateStr);
+  const end = istDayEnd(dateStr);
   const records = await HarvestRecord.find({ owner: ownerId, createdAt: { $gte: start, $lte: end } })
     .populate('farmer', 'name phone')
     .populate('machine', 'name')
@@ -136,7 +135,8 @@ export function startActivitySheetScheduler() {
     if (busy) return;
     if (!process.env.GOOGLE_SHEET_WEBHOOK_URL) return;
     const now = new Date();
-    if (now.getHours() < hour) return;
+    // SHEET_SYNC_HOUR is an IST hour.
+    if (toIST(now).getUTCHours() < hour) return;
     const date = localDateStr(now);
     busy = true;
     try {

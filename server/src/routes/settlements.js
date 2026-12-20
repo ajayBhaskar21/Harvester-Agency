@@ -4,7 +4,7 @@ import MachineSettlement from '../models/MachineSettlement.js';
 import HarvestRecord from '../models/HarvestRecord.js';
 import Expense from '../models/Expense.js';
 import { asyncHandler, HttpError } from '../middleware/auth.js';
-import { round2 } from '../utils/helpers.js';
+import { parseISTDateTime, round2 } from '../utils/helpers.js';
 
 const router = express.Router();
 const PAYMENT_METHODS = ['CASH', 'UPI', 'BANK', 'OTHER'];
@@ -55,7 +55,7 @@ router.post(
     if (clean > pending + 0.005) {
       throw new HttpError(400, `Payout (₹${clean}) exceeds the pending amount (₹${pending}).`);
     }
-    const paidDate = paidAt ? new Date(paidAt) : new Date();
+    const paidDate = paidAt ? parseISTDateTime(paidAt) : new Date();
     if (Number.isNaN(paidDate.getTime())) throw new HttpError(400, 'Invalid payout date.');
     settlement.payments.push({
       amount: clean,

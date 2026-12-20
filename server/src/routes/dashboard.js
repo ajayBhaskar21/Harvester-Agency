@@ -6,23 +6,27 @@ import Expense from '../models/Expense.js';
 import MachineSettlement from '../models/MachineSettlement.js';
 import FarmerPayment from '../models/FarmerPayment.js';
 import { asyncHandler } from '../middleware/auth.js';
-import { daysSince, round2, sum } from '../utils/helpers.js';
+import { daysSince, round2, sum, toIST } from '../utils/helpers.js';
 
 const router = express.Router();
 
+// Months use IST, because the server runs in UTC on Vercel.
 const monthKey = (d) => {
-  const date = new Date(d);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+  const date = toIST(d);
+  if (!date) return '';
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
 };
+
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 function lastMonths(count) {
   const out = [];
-  const now = new Date();
+  const now = toIST();
   for (let i = count - 1; i >= 0; i -= 1) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
     out.push({
-      key: monthKey(d),
-      label: d.toLocaleDateString('en-IN', { month: 'short' }) + ' ' + String(d.getFullYear()).slice(2),
+      key: `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`,
+      label: MONTH_SHORT[d.getUTCMonth()] + ' ' + String(d.getUTCFullYear()).slice(2),
     });
   }
   return out;

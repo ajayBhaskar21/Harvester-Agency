@@ -12,6 +12,7 @@ import {
   computeMachineTotal,
   daysSince,
   nextRecordCode,
+  parseISTDateTime,
   paymentStatusFor,
   recalcFarmer,
   round2,
@@ -56,7 +57,7 @@ async function resolveFarmer(body, ownerId) {
 function validateFinancials(body, machine) {
   const acres = Number(body.acres);
   if (!Number.isFinite(acres) || acres <= 0) throw new HttpError(400, 'Acres must be a number greater than 0.');
-  const harvestDate = new Date(body.harvestDate);
+  const harvestDate = parseISTDateTime(body.harvestDate);
   if (!body.harvestDate || Number.isNaN(harvestDate.getTime())) throw new HttpError(400, 'A valid harvest date is required.');
 
   if (!FARMER_PRICING.includes(body.farmerPricingType)) throw new HttpError(400, 'Farmer pricing type must be PER_ACRE or FIXED.');
@@ -98,8 +99,8 @@ router.get(
     if (mongoose.isValidObjectId(machineId)) filter.machine = machineId;
     if (from || to) {
       filter.harvestDate = {};
-      if (from) filter.harvestDate.$gte = new Date(from + 'T00:00:00.000');
-      if (to) filter.harvestDate.$lte = new Date(to + 'T23:59:59.999');
+      if (from) filter.harvestDate.$gte = istDayStart(String(from));
+      if (to) filter.harvestDate.$lte = istDayEnd(String(to));
     }
     if (q && String(q).trim()) {
       const rx = new RegExp(String(q).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
@@ -357,7 +358,7 @@ router.post(
       throw new HttpError(400, `Payment (₹${cleanAmount}) exceeds the pending balance (₹${record.farmerPendingAmount}).`);
     }
     const method = PAYMENT_METHODS.includes(body.method) ? body.method : 'CASH';
-    const paidAt = body.paidAt ? new Date(body.paidAt) : new Date();
+    const paidAt = body.paidAt ? parseISTDateTime(body.paidAt) : new Date();
     if (Number.isNaN(paidAt.getTime())) throw new HttpError(400, 'Invalid payment date.');
 
     let payment;

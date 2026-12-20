@@ -14,25 +14,72 @@ export function formatINR(amount) {
   return '₹' + value.toLocaleString('en-IN', { maximumFractionDigits: 2 });
 }
 
+/* ---------- India time helpers ----------
+ * The server runs in UTC on Vercel, so reading getHours()/getDate() gives UTC.
+ * All dates printed or grouped by the server use a fixed IST offset (+05:30).
+ */
+export const IST_OFFSET_MINUTES = 330;
+
+/** A date shifted to IST, so getUTC* parts read as IST wall-clock parts. */
+export function toIST(date = new Date()) {
+  const d = new Date(date);
+  if (Number.isNaN(d.getTime())) return null;
+  return new Date(d.getTime() + IST_OFFSET_MINUTES * 60 * 1000);
+}
+
+/** IST calendar date as YYYY-MM-DD. */
+export function istDateStr(date = new Date()) {
+  const d = toIST(date);
+  if (!d) return '';
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+}
+
+/**
+ * Parse a date sent by the app. A value with no time zone (for example
+ * "2026-12-19T22:00" from a datetime-local input) is read as IST, not as UTC.
+ * The server runs in UTC on Vercel, so a plain new Date() would shift it by 5:30.
+ */
+export function parseISTDateTime(value) {
+  if (value instanceof Date) return value;
+  const s = String(value ?? '').trim();
+  if (!s) return new Date(NaN);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return new Date(`${s}T00:00:00.000+05:30`);
+  if (/(?:Z|[+-]\d{2}:?\d{2})$/i.test(s)) return new Date(s);
+  return new Date(`${s}+05:30`);
+}
+
+/** First moment of an IST day (YYYY-MM-DD) as a real Date. */
+export function istDayStart(dateStr) {
+  const d = new Date(`${dateStr}T00:00:00.000+05:30`);
+  if (Number.isNaN(d.getTime())) return null;
+  return d;
+}
+
+/** Last moment of an IST day (YYYY-MM-DD) as a real Date. */
+export function istDayEnd(dateStr) {
+  const start = istDayStart(dateStr);
+  return start ? new Date(start.getTime() + 24 * 60 * 60 * 1000 - 1) : null;
+}
+
 export function formatDate(date) {
   if (!date) return '';
   const d = new Date(date);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
 }
 
-/** Date with time, e.g. "19 Dec 2026, 07:15 PM" (server local time). */
+/** Date with time in IST, e.g. "19 Dec 2026, 07:15 PM". */
 export function formatDateTime(date) {
   if (!date) return '';
-  const d = new Date(date);
-  if (Number.isNaN(d.getTime())) return '';
-  const day = String(d.getDate()).padStart(2, '0');
-  const month = d.toLocaleDateString('en-IN', { month: 'short' });
-  let hours = d.getHours();
+  const d = toIST(date);
+  if (!d) return '';
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  const month = d.toLocaleDateString('en-IN', { month: 'short', timeZone: 'UTC' });
+  let hours = d.getUTCHours();
   const ampm = hours >= 12 ? 'PM' : 'AM';
   hours = hours % 12 || 12;
-  const minutes = String(d.getMinutes()).padStart(2, '0');
-  return `${day} ${month} ${d.getFullYear()}, ${String(hours).padStart(2, '0')}:${minutes} ${ampm}`;
+  const minutes = String(d.getUTCMinutes()).padStart(2, '0');
+  return `${day} ${month} ${d.getUTCFullYear()}, ${String(hours).padStart(2, '0')}:${minutes} ${ampm}`;
 }
 
 /** Keep only digits. */
@@ -76,11 +123,10 @@ export function paymentStatusFor(total, paid) {
 
 export function daysSince(date) {
   if (!date) return 0;
-  const start = new Date(date);
-  start.setHours(0, 0, 0, 0);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return Math.max(0, Math.floor((today - start) / 86400000));
+  const start = istDayStart(istDateStr(new Date(date)));
+  const today = istDayStart(istDateStr());
+  if (!start || !today) return 0;
+  return Math.max(0, Math.round((today - start) / 86400000));
 }
 
 /** Build the prefilled WhatsApp text for an INITIAL message or a REMINDER with live balances. */
