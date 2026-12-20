@@ -50,7 +50,7 @@ npm run dev        # http://127.0.0.1:5173
 
 Login with the admin phone and password from `ADMIN_PHONE` and `ADMIN_PASSWORD` in `server/.env` (defaults: `9876543210` / `admin123`).
 
-On first start the server creates only the admin account. Demo data (3 machines, 4 farmers, 6 records, expenses, payments, settlements) is added only when you run `npm run seed`.
+On first start the server creates only the admin account. No demo data is created.
 
 ## Multiple admins
 
@@ -70,12 +70,11 @@ Data created before this change is assigned to the first admin. Run the one-time
 cd server && npm run migrate-owners
 ```
 
-**Database:** set `MONGODB_URI` in `server/.env` to a local MongoDB or MongoDB Atlas cluster. Use a single slash before the database name, for example `mongodb+srv://user:pass@cluster.mongodb.net/harvester_agency`. The server also corrects an extra slash or a missing database name automatically. If MongoDB is unreachable and `ALLOW_MEMORY_DB=true`, the server starts a temporary in-memory MongoDB (data is lost when the server stops) — meant for local dev only.
+**Database:** set `MONGODB_URI` in `server/.env` to a local MongoDB or MongoDB Atlas cluster. Use a single slash before the database name, for example `mongodb+srv://user:pass@cluster.mongodb.net/harvester_agency`. The server also corrects an extra slash or a missing database name automatically. If MongoDB is unreachable and `ALLOW_MEMORY_DB=true`, the server starts a temporary in-memory MongoDB (data is lost when the server stops) — meant for local dev only. In production (`NODE_ENV=production`) the fallback is off by default.
 
 Useful commands:
 
 ```bash
-cd server && npm run seed          # create admin + demo data (only when DB is empty)
 cd server && npm run reset-data    # delete all data, keep admin logins
 cd server && npm run migrate-owners  # one-time: give old data an owner (first admin)
 cd server && npm run sync-sheet    # send today's activity to the Google Sheet now
@@ -101,7 +100,7 @@ The farmer message has no record number. It shows the harvest date and time.
 
 ## Google Sheet daily activity log
 
-Every day after `SHEET_SYNC_HOUR` (server local time, default `22` = 10 PM), the server appends that day's new harvest records of each admin to a Google Sheet. Columns: **Date & Time, Farmer Name, Phone, Acres, Amount, Machine Name**.
+Every day after `SHEET_SYNC_HOUR` (server local time, default `22` = 10 PM), the server appends that day's new harvest records of each admin to a Google Sheet. On Vercel, the cron job `api/cron/sheet.js` does this once a day instead (see Deployment notes). Columns: **Date & Time, Farmer Name, Phone, Acres, Amount, Machine Name**.
 
 The webhook URL and secret are set once in `server/.env`, so all admins send rows to the same sheet. Each admin's sent records are tracked separately. To use a different sheet for each admin, add a per-admin webhook setting.
 
@@ -194,12 +193,13 @@ server/
     utils/helpers.js      totals, WhatsApp message (date + time), rollups, settlement sync
     services/             activitySheet.js (daily Google Sheet sync + scheduler)
     routes/               auth, dashboard, farmers, machines, harvestRecords, settlements, expenses, activityLog
-    seed.js               admin + demo data (npm run seed)
+    ensureAdmin.js        create the first admin account from .env (no demo data)
     resetData.js          delete all data, keep admin logins (npm run reset-data)
     migrateOwners.js      one-time owner migration for old data (npm run migrate-owners)
     addAdmin.js           create another admin user
     syncSheet.js          manual Google Sheet sync (npm run sync-sheet)
-    index.js              Express app
+    index.js              local Express server (app.listen)
+    app.js                Express app (routes + error handler), used by index.js and api/index.js
 client/
   src/
     pages/                Login, Dashboard, Farmers, FarmerDetail, Machines, AddHarvestRecord,
@@ -207,10 +207,38 @@ client/
                           SettlementDetail, MachineExpenses
     components/           Layout (sidebar + mobile bottom nav), Common (Modal, alerts, pills)
     api.js, auth.jsx, utils.js, styles.css
+api/
+  index.js                Vercel function: all /api/* requests
+  cron/sheet.js           Vercel cron: daily Google Sheet sync
+vercel.json               Vercel build, rewrite and cron config
+package.json              root scripts
 ```
 
 ## Deployment notes
 
-- **Backend (Render/Railway):** root `server`, build `npm install`, start `npm start`; set `MONGODB_URI` (Atlas), `JWT_SECRET`, `ADMIN_*`, `ALLOW_MEMORY_DB=false`, `NODE_ENV=production`, `CLIENT_ORIGIN=https://your-frontend-url`. For the daily Google Sheet log, also set `GOOGLE_SHEET_WEBHOOK_URL`, `GOOGLE_SHEET_WEBHOOK_SECRET` and `SHEET_SYNC_HOUR`.
-- **Frontend (Vercel/Netlify):** root `client`, build `npm run build`, output `dist`; set `VITE_API_URL=https://your-api-url/api`.
-- **Single service:** build the client first (`client/dist`), then start the server; Express serves the built client and the API on the same origin.
+### Vercel (client and server together)
+
+Import the repo root in Vercel. `vercel.json` already sets the install command, build command (`client/dist`) and the SPA rewrite, so you do not need to change the build settings.
+
+Set these environment variables in Vercel → Settings → Environment Variables:
+
+| Name | Value |
+| --- | --- |
+| `MONGODB_URI` | MongoDB Atlas connection string |
+| `JWT_SECRET` | long random string |
+| `JWT_EXPIRES_IN` | `7d` (optional) |
+| `ADMIN_NAME`, `ADMIN_PHONE`, `ADMIN_PASSWORD` | first admin account |
+| `ALLOW_MEMORY_DB` | `false` |
+| `CRON_SECRET` | long random string (protects the cron URL) |
+| `GOOGLE_SHEET_WEBHOOK_URL`, `GOOGLE_SHEET_WEBHOOK_SECRET`, `SHEET_SYNC_HOUR` | only for the daily Sheet log |
+
+The client calls `/api` on the same domain, so `VITE_API_URL` and `CLIENT_ORIGIN` are not needed.
+
+**Daily Sheet sync:** `vercel.json` has a cron for `/api/cron/sheet` at `30 16 * * *` (UTC), which is 10:00 PM in India. Change the schedule if you need another time. Hobby plan allows one cron run per day. `SHEET_SYNC_HOUR` is used only by the local server timer.
+
+**Limits to know:** Vercel runs the API as a function that starts per request (cold start). Logout revocation is kept in memory (`server/src/utils/tokenStore.js`), so on Vercel a logged-out token can stay valid until it expires (7 days). Set a smaller `JWT_EXPIRES_IN` if you want shorter sessions.
+
+### Local
+
+- API: root `server`, `npm start`.
+- Client: root `client`, `npm run dev` (proxies `/api` to `http://127.0.0.1:5000`).

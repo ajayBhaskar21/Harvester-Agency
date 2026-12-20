@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 
 let memoryServer = null;
+let connectPromise = null;
 
 // Fix common copy/paste mistakes in the connection string, such as an extra
 // slash before the database name (host//dbname) or a missing database name.
@@ -26,7 +27,8 @@ export function usingMemoryDb() {
 
 export async function connectDB() {
   const uri = normalizeMongoUri(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/harvester_agency');
-  const allowMemory = String(process.env.ALLOW_MEMORY_DB || 'true').toLowerCase() !== 'false';
+  const defaultMemory = process.env.NODE_ENV === 'production' ? 'false' : 'true';
+  const allowMemory = String(process.env.ALLOW_MEMORY_DB || defaultMemory).toLowerCase() !== 'false';
 
   try {
     await mongoose.connect(uri, { serverSelectionTimeoutMS: 2500 });
@@ -40,4 +42,16 @@ export async function connectDB() {
     await mongoose.connect(memUri);
     console.log('[db] In-memory MongoDB started. Data is temporary and will be lost when the server stops.');
   }
+}
+
+// For serverless functions: connect once and reuse the connection between requests.
+export function ensureDb() {
+  if (mongoose.connection.readyState === 1) return Promise.resolve();
+  if (!connectPromise) {
+    connectPromise = connectDB().catch((err) => {
+      connectPromise = null;
+      throw err;
+    });
+  }
+  return connectPromise;
 }
