@@ -64,6 +64,25 @@ node src/addAdmin.js "Second Admin" "9876500009" "UseAStrongPassword"
 
 The `ADMIN_PHONE` and `ADMIN_PASSWORD` in `.env` create only the first admin. To remove an admin, delete the user in the `users` collection.
 
+## Super admin portal
+
+The super admin can see and change the data of every admin. Use it when a user asks you to fix, update or hard delete something.
+
+- Open `/superadmin/login` (or tap **Super admin login** on the login page).
+- **Users:** list every admin, create an admin, change name, phone, password or role, and delete an admin. A delete is blocked while the admin still has data. Turn on **Also delete all data** to remove the account and its data together.
+- **All data:** find one record of any admin, then edit it or delete it permanently.
+- **Admin data page:** open one admin to work on that admin's farmers, machines, harvest records, expenses, payments and settlements.
+
+Edits keep the numbers correct: totals, farmer balances, payment status and owner settlements are recalculated. Hard deletes also remove the related records (for example, deleting a farmer removes its harvest records and payments).
+
+The first account is the super admin. If the app already has admins, promote your account once:
+
+```bash
+cd server && npm run make-superadmin -- 9876500009
+```
+
+If no super admin exists, the server also promotes the `ADMIN_PHONE` account at start.
+
 Data created before this change is assigned to the first admin. Run the one-time migration after you update an existing database:
 
 ```bash
@@ -148,6 +167,16 @@ All routes except `POST /api/auth/login` need `Authorization: Bearer <JWT>`.
 | POST | `/api/auth/login` | Login with phone and password |
 | GET | `/api/auth/me` | Current admin profile |
 | POST | `/api/auth/logout` | Revoke current token |
+| GET | `/api/superadmin/overview` | Super admin: totals and every admin with data counts |
+| GET | `/api/superadmin/users` | Super admin: list admins |
+| POST | `/api/superadmin/users` | Super admin: create an admin |
+| PATCH | `/api/superadmin/users/:id` | Super admin: update name, phone, password or role |
+| DELETE | `/api/superadmin/users/:id?purge=true` | Super admin: delete an admin (and its data with `purge`) |
+| POST | `/api/superadmin/users/:id/purge` | Super admin: delete all data of one admin |
+| GET | `/api/superadmin/users/:id/data?type=` | Super admin: list one admin's records |
+| GET | `/api/superadmin/data?type=&owner=&q=` | Super admin: list records of all admins |
+| PATCH | `/api/superadmin/data/:type/:id` | Super admin: edit any record |
+| DELETE | `/api/superadmin/data/:type/:id?force=true` | Super admin: hard delete any record |
 | GET | `/api/dashboard/summary` | Dashboard totals, pending dues and recent records |
 | GET | `/api/farmers?search=&archived=` | List farmers |
 | GET | `/api/farmers/:id` | Farmer profile, rollups, harvest history, payments |
@@ -192,8 +221,9 @@ server/
     middleware/auth.js    JWT middleware, async handler, HttpError
     utils/helpers.js      totals, WhatsApp message (date + time), rollups, settlement sync
     services/             activitySheet.js (daily Google Sheet sync + scheduler)
-    routes/               auth, dashboard, farmers, machines, harvestRecords, settlements, expenses, activityLog, cron
+    routes/               auth, dashboard, farmers, machines, harvestRecords, settlements, expenses, activityLog, cron, superadmin
     ensureAdmin.js        create the first admin account from .env (no demo data)
+    makeSuperAdmin.js     promote an account to super admin (npm run make-superadmin)
     resetData.js          delete all data, keep admin logins (npm run reset-data)
     migrateOwners.js      one-time owner migration for old data (npm run migrate-owners)
     addAdmin.js           create another admin user

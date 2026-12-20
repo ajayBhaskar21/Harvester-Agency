@@ -13,6 +13,11 @@ import PendingPayments from './pages/PendingPayments.jsx';
 import MachineSettlements from './pages/MachineSettlements.jsx';
 import SettlementDetail from './pages/SettlementDetail.jsx';
 import MachineExpenses from './pages/MachineExpenses.jsx';
+import SuperAdminLogin from './pages/SuperAdminLogin.jsx';
+import SuperAdminLayout from './pages/SuperAdminLayout.jsx';
+import SuperAdminOverview from './pages/SuperAdminOverview.jsx';
+import SuperAdminUser from './pages/SuperAdminUser.jsx';
+import SuperAdminData from './pages/SuperAdminData.jsx';
 
 function FullScreenLoader() {
   return (
@@ -33,6 +38,14 @@ function Protected({ children }) {
   return children;
 }
 
+function SuperAdminOnly({ children }) {
+  const { user, checking } = useAuth();
+  if (checking) return <FullScreenLoader />;
+  if (!user) return <Navigate to="/superadmin/login" replace />;
+  if (user.role !== 'SUPERADMIN') return <Navigate to="/" replace />;
+  return children;
+}
+
 export default function App() {
   const { user, checking } = useAuth();
   return (
@@ -41,6 +54,30 @@ export default function App() {
         path="/login"
         element={checking ? <FullScreenLoader /> : user ? <Navigate to="/" replace /> : <Login />}
       />
+      <Route
+        path="/superadmin/login"
+        element={
+          checking ? (
+            <FullScreenLoader />
+          ) : user?.role === 'SUPERADMIN' ? (
+            <Navigate to="/superadmin" replace />
+          ) : (
+            <SuperAdminLogin />
+          )
+        }
+      />
+      <Route
+        path="/superadmin"
+        element={
+          <SuperAdminOnly>
+            <SuperAdminLayout />
+          </SuperAdminOnly>
+        }
+      >
+        <Route index element={<SuperAdminOverview />} />
+        <Route path="users/:id" element={<SuperAdminUser />} />
+        <Route path="data" element={<SuperAdminData />} />
+      </Route>
       <Route
         element={
           <Protected>

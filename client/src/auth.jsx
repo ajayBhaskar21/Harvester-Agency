@@ -33,8 +33,8 @@ export function AuthProvider({ children }) {
     };
   }, []);
 
-  const login = useCallback(async (phone, password) => {
-    const data = await api.post('/auth/login', { phone, password });
+  const login = useCallback(async (phone, password, portal) => {
+    const data = await api.post('/auth/login', { phone, password, ...(portal ? { portal } : {}) });
     setSession(data.token, data.user);
     setUser(data.user);
     return data.user;

@@ -28,6 +28,13 @@ export async function requireAuth(req, res, next) {
   }
 }
 
+export function requireSuperAdmin(req, res, next) {
+  if (req.user?.role !== 'SUPERADMIN') {
+    return res.status(403).json({ message: 'Super admin access only.' });
+  }
+  next();
+}
+
 export class HttpError extends Error {
   constructor(status, message, details) {
     super(message);

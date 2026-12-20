@@ -52,8 +52,10 @@ export default function Layout() {
   const firstName = fullName.split(/\s+/)[0];
   const shortName = fullName.length <= 10 ? fullName : firstName.length <= 10 ? firstName : `${firstName.slice(0, 8)}…`;
 
+  const navItems = user?.role === 'SUPERADMIN' ? [...NAV, { to: '/superadmin', label: 'Super Admin', icon: 'bi-shield-lock-fill' }] : NAV;
+
   const navLinks = (variant) =>
-    NAV.map((item) =>
+    navItems.map((item) =>
       item.cta && variant === 'drawer' ? null : (
         <NavLink
           key={item.to}

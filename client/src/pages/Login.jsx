@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth.jsx';
 import { ErrorAlert } from '../components/Common.jsx';
 
@@ -103,6 +103,12 @@ export default function Login() {
               )}
             </button>
           </form>
+
+          {/* <div className="text-center mt-3">
+            <Link to="/superadmin/login" className="small muted">
+              <i className="bi bi-shield-lock" /> Super admin login
+            </Link>
+          </div> */}
         </div>
       </div>
     </div>

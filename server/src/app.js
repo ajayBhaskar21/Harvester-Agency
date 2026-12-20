@@ -2,7 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import { ensureDb, usingMemoryDb } from './config/db.js';
 import { ensureAdmin } from './ensureAdmin.js';
-import { HttpError, requireAuth } from './middleware/auth.js';
+import { HttpError, requireAuth, requireSuperAdmin } from './middleware/auth.js';
 import authRoutes from './routes/auth.js';
 import dashboardRoutes from './routes/dashboard.js';
 import farmersRoutes from './routes/farmers.js';
@@ -12,6 +12,7 @@ import settlementsRoutes from './routes/settlements.js';
 import expensesRoutes from './routes/expenses.js';
 import activityLogRoutes from './routes/activityLog.js';
 import cronRoutes from './routes/cron.js';
+import superAdminRoutes from './routes/superadmin.js';
 
 const app = express();
 app.use(express.json({ limit: '1mb' }));
@@ -57,6 +58,7 @@ app.use('/api/harvest-records', requireAuth, harvestRecordsRoutes);
 app.use('/api/machine-settlements', requireAuth, settlementsRoutes);
 app.use('/api/expenses', requireAuth, expensesRoutes);
 app.use('/api/activity-log', requireAuth, activityLogRoutes);
+app.use('/api/superadmin', requireAuth, requireSuperAdmin, superAdminRoutes);
 app.use('/api/cron', cronRoutes);
 
 app.use('/api', (req, res) => res.status(404).json({ message: `API route not found: ${req.method} ${req.originalUrl}` }));
