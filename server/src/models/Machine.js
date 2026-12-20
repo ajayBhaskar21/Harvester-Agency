@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 
 const machineSchema = new mongoose.Schema(
   {
+    owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     name: { type: String, required: true, trim: true },
     registrationNumber: { type: String, trim: true, default: '' },
     type: { type: String, trim: true, default: '' },

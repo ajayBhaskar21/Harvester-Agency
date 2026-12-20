@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 
 const farmerPaymentSchema = new mongoose.Schema(
   {
+    owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     harvestRecord: { type: mongoose.Schema.Types.ObjectId, ref: 'HarvestRecord', required: true, index: true },
     farmer: { type: mongoose.Schema.Types.ObjectId, ref: 'Farmer', required: true, index: true },
     amount: { type: Number, required: true, min: 1 },

@@ -31,13 +31,17 @@ function lastMonths(count) {
 router.get(
   '/summary',
   asyncHandler(async (req, res) => {
+    const owner = req.user._id;
     const [records, expenses, settlements, activeFarmers, machines, recentPayments] = await Promise.all([
-      HarvestRecord.find().populate('farmer', 'name phone village').populate('machine', 'name ownership ownerName').lean(),
-      Expense.find({ isArchived: false }).populate('machine', 'name ownership').lean(),
-      MachineSettlement.find().populate('machine', 'name ownership ownerName').lean(),
-      Farmer.countDocuments({ isArchived: false }),
-      Machine.find({ isArchived: false }).lean(),
-      FarmerPayment.find()
+      HarvestRecord.find({ owner })
+        .populate('farmer', 'name phone village')
+        .populate('machine', 'name ownership ownerName')
+        .lean(),
+      Expense.find({ owner, isArchived: false }).populate('machine', 'name ownership').lean(),
+      MachineSettlement.find({ owner }).populate('machine', 'name ownership ownerName').lean(),
+      Farmer.countDocuments({ owner, isArchived: false }),
+      Machine.find({ owner, isArchived: false }).lean(),
+      FarmerPayment.find({ owner })
         .sort({ paidAt: -1, createdAt: -1 })
         .limit(6)
         .populate('farmer', 'name phone')

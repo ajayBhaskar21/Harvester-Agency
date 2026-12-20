@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import HarvestRecord from '../models/HarvestRecord.js';
 import Farmer from '../models/Farmer.js';
 import Machine from '../models/Machine.js';
@@ -103,10 +104,16 @@ export function whatsappUrl(phone, text) {
   return `https://wa.me/${phoneForWhatsApp(phone)}?text=${encodeURIComponent(text)}`;
 }
 
-/** Sequential record code: HR001, HR002, ... */
-export async function nextRecordCode() {
+/** Sequential record code for one owner: HR001, HR002, ... */
+export async function nextRecordCode(ownerId) {
+  if (!ownerId) throw new Error('ownerId is required.');
   const [row] = await HarvestRecord.aggregate([
-    { $match: { recordCode: { $type: 'string', $regex: /^HR\d+$/ } } },
+    {
+      $match: {
+        owner: new mongoose.Types.ObjectId(String(ownerId)),
+        recordCode: { $type: 'string', $regex: /^HR\d+$/ },
+      },
+    },
     { $project: { n: { $toInt: { $substrBytes: ['$recordCode', 2, 20] } } } },
     { $group: { _id: null, max: { $max: '$n' } } },
   ]);
@@ -140,7 +147,7 @@ export async function syncSettlement(machineId) {
   const machine = await Machine.findById(machineId);
   if (!machine) return null;
 
-  let settlement = await MachineSettlement.findOne({ machine: machine._id });
+  let settlement = await MachineSettlement.findOne({ machine: machine._id, owner: machine.owner });
 
   if (machine.ownership === 'AGENCY') {
     if (settlement && settlement.payments.length === 0) {
@@ -160,7 +167,7 @@ export async function syncSettlement(machineId) {
 
   if (!settlement) {
     if (records.length === 0) return null;
-    settlement = new MachineSettlement({ machine: machine._id, payments: [] });
+    settlement = new MachineSettlement({ owner: machine.owner, machine: machine._id, payments: [] });
   } else if (records.length === 0 && settlement.payments.length === 0) {
     await settlement.deleteOne();
     return null;

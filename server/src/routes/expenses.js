@@ -37,7 +37,7 @@ router.get(
   '/',
   asyncHandler(async (req, res) => {
     const { machineId, category, from, to, archived = 'false' } = req.query;
-    const filter = { isArchived: archived === 'true' };
+    const filter = { owner: req.user._id, isArchived: archived === 'true' };
     if (mongoose.isValidObjectId(machineId)) filter.machine = machineId;
     if (CATEGORIES.includes(category)) filter.category = category;
     if (from || to) {
@@ -54,9 +54,9 @@ router.post(
   '/',
   asyncHandler(async (req, res) => {
     const data = parseExpenseBody(req.body || {});
-    const machine = await Machine.findById(data.machine);
+    const machine = await Machine.findOne({ _id: data.machine, owner: req.user._id });
     if (!machine) throw new HttpError(404, 'Machine not found.');
-    const expense = await Expense.create(data);
+    const expense = await Expense.create({ ...data, owner: req.user._id });
     await syncSettlement(machine._id);
     res.status(201).json(await Expense.findById(expense._id).populate('machine', 'name ownership ownerName'));
   })
@@ -66,13 +66,13 @@ router.put(
   '/:id',
   asyncHandler(async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(400, 'Invalid expense id.');
-    const expense = await Expense.findById(req.params.id);
+    const expense = await Expense.findOne({ _id: req.params.id, owner: req.user._id });
     if (!expense) throw new HttpError(404, 'Expense not found.');
     if (expense.isArchived) throw new HttpError(400, 'Archived expenses cannot be edited.');
     const data = parseExpenseBody(req.body || {}, { partial: true });
     const oldMachine = expense.machine;
     if (data.machine) {
-      const machine = await Machine.findById(data.machine);
+      const machine = await Machine.findOne({ _id: data.machine, owner: req.user._id });
       if (!machine) throw new HttpError(404, 'Machine not found.');
     }
     Object.assign(expense, data);
@@ -87,7 +87,11 @@ router.delete(
   '/:id',
   asyncHandler(async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(400, 'Invalid expense id.');
-    const expense = await Expense.findByIdAndUpdate(req.params.id, { isArchived: true }, { new: true });
+    const expense = await Expense.findOneAndUpdate(
+      { _id: req.params.id, owner: req.user._id },
+      { isArchived: true },
+      { new: true }
+    );
     if (!expense) throw new HttpError(404, 'Expense not found.');
     await syncSettlement(expense.machine);
     res.json({ message: 'Expense archived.', expense });

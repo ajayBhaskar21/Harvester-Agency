@@ -12,6 +12,7 @@ const settlementPaymentSchema = new mongoose.Schema(
 
 const machineSettlementSchema = new mongoose.Schema(
   {
+    owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     machine: { type: mongoose.Schema.Types.ObjectId, ref: 'Machine', required: true, index: true },
     ownerName: { type: String, default: '' },
     periodStart: Date,

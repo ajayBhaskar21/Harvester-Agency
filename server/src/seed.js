@@ -59,6 +59,7 @@ async function addWhatsApp(record, farmer, machine, messageType) {
 
 async function addPayment(record, admin, amount, method, paidAt, referenceNote = '') {
   await FarmerPayment.create({
+    owner: record.owner,
     harvestRecord: record._id,
     farmer: record.farmer,
     amount,
@@ -111,14 +112,14 @@ async function seedDemo(admin) {
       status: 'IN_USE',
       notes: 'Rented from Ramesh Jadhav (per day rate).',
     },
-  ]);
+  ].map((doc) => ({ ...doc, owner: admin._id })));
 
   const [f1, f2, f3, f4] = await Farmer.insertMany([
     { name: 'Ramesh Pawar', phone: '9876500001', village: 'Shirur' },
     { name: 'Sunita Deshmukh', phone: '9876500002', village: 'Baramati' },
     { name: 'Ganesh Shinde', phone: '9876500003', village: 'Indapur' },
     { name: 'Kavita More', phone: '9876500004', village: 'Daund' },
-  ]);
+  ].map((doc) => ({ ...doc, owner: admin._id })));
 
   await Expense.insertMany([
     { machine: m2._id, category: 'DIESEL', amount: 1500, expenseDate: daysAgo(15), description: 'Diesel for harvesting at Baramati' },
@@ -127,13 +128,14 @@ async function seedDemo(admin) {
     { machine: m3._id, category: 'DIESEL', amount: 1200, expenseDate: daysAgo(4), description: 'Diesel refill' },
     { machine: m1._id, category: 'DIESEL', amount: 1800, expenseDate: daysAgo(30), description: 'Diesel for agency harvester' },
     { machine: m1._id, category: 'MAINTENANCE', amount: 2500, expenseDate: daysAgo(10), description: 'Regular service' },
-  ]);
+  ].map((doc) => ({ ...doc, owner: admin._id })));
 
   async function createRecord({ farmer, machine, daysAgo: ago, acres, farmerPricingType, farmerRate, machinePricingType, machineRate, remarks = '' }) {
-    const recordCode = await nextRecordCode();
+    const recordCode = await nextRecordCode(admin._id);
     const totalFarmerAmount = computeFarmerTotal(acres, farmerPricingType, farmerRate);
     const totalMachineAmount = computeMachineTotal(acres, machinePricingType, machineRate, machine.ownership);
     const record = await HarvestRecord.create({
+      owner: admin._id,
       recordCode,
       farmer: farmer._id,
       machine: machine._id,

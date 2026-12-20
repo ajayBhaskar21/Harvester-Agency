@@ -15,7 +15,8 @@ const whatsappMessageSchema = new mongoose.Schema(
 
 const harvestRecordSchema = new mongoose.Schema(
   {
-    recordCode: { type: String, unique: true },
+    owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    recordCode: { type: String },
     farmer: { type: mongoose.Schema.Types.ObjectId, ref: 'Farmer', required: true, index: true },
     machine: { type: mongoose.Schema.Types.ObjectId, ref: 'Machine', required: true, index: true },
     harvestDate: { type: Date, required: true, index: true },
@@ -42,5 +43,7 @@ const harvestRecordSchema = new mongoose.Schema(
   },
   { timestamps: true, collection: 'harvestRecords' }
 );
+
+harvestRecordSchema.index({ owner: 1, recordCode: 1 }, { unique: true });
 
 export default mongoose.model('HarvestRecord', harvestRecordSchema);

@@ -5,7 +5,7 @@ import HarvestRecord from '../models/HarvestRecord.js';
 import Expense from '../models/Expense.js';
 import MachineSettlement from '../models/MachineSettlement.js';
 import { asyncHandler, HttpError } from '../middleware/auth.js';
-import { recalcFarmer, round2, sum, syncSettlement } from '../utils/helpers.js';
+import { round2, sum, syncSettlement } from '../utils/helpers.js';
 
 const router = express.Router();
 
@@ -49,7 +49,7 @@ router.get(
   '/',
   asyncHandler(async (req, res) => {
     const { search = '', archived = 'false', ownership } = req.query;
-    const filter = { isArchived: archived === 'true' };
+    const filter = { owner: req.user._id, isArchived: archived === 'true' };
     if (ownership && OWNERSHIPS.includes(ownership)) filter.ownership = ownership;
     if (search) {
       const rx = new RegExp(String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
@@ -64,7 +64,7 @@ router.get(
   '/:id',
   asyncHandler(async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(400, 'Invalid machine id.');
-    const machine = await Machine.findById(req.params.id);
+    const machine = await Machine.findOne({ _id: req.params.id, owner: req.user._id });
     if (!machine) throw new HttpError(404, 'Machine not found.');
     res.json(machine);
   })
@@ -79,7 +79,7 @@ router.post(
     if (data.ownership === 'RENTED' && (!data.ownerName || !data.ownerPhone)) {
       throw new HttpError(400, 'Owner name and owner phone are required for a rented machine.');
     }
-    const machine = await Machine.create(data);
+    const machine = await Machine.create({ ...data, owner: req.user._id });
     res.status(201).json(machine);
   })
 );
@@ -88,7 +88,7 @@ router.put(
   '/:id',
   asyncHandler(async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(400, 'Invalid machine id.');
-    const machine = await Machine.findById(req.params.id);
+    const machine = await Machine.findOne({ _id: req.params.id, owner: req.user._id });
     if (!machine) throw new HttpError(404, 'Machine not found.');
     const data = validateMachineFields(req.body || {}, { partial: true });
     Object.assign(machine, data);
@@ -105,7 +105,11 @@ router.delete(
   '/:id',
   asyncHandler(async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(400, 'Invalid machine id.');
-    const machine = await Machine.findByIdAndUpdate(req.params.id, { isArchived: true }, { new: true });
+    const machine = await Machine.findOneAndUpdate(
+      { _id: req.params.id, owner: req.user._id },
+      { isArchived: true },
+      { new: true }
+    );
     if (!machine) throw new HttpError(404, 'Machine not found.');
     res.json({ message: 'Machine archived. History is kept.', machine });
   })
@@ -117,7 +121,11 @@ router.patch(
     if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(400, 'Invalid machine id.');
     const { status } = req.body || {};
     if (!STATUSES.includes(status)) throw new HttpError(400, 'Status must be AVAILABLE, IN_USE or MAINTENANCE.');
-    const machine = await Machine.findByIdAndUpdate(req.params.id, { status }, { new: true, runValidators: true });
+    const machine = await Machine.findOneAndUpdate(
+      { _id: req.params.id, owner: req.user._id },
+      { status },
+      { new: true, runValidators: true }
+    );
     if (!machine) throw new HttpError(404, 'Machine not found.');
     res.json(machine);
   })
@@ -127,15 +135,17 @@ router.get(
   '/:id/summary',
   asyncHandler(async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(400, 'Invalid machine id.');
-    const machine = await Machine.findById(req.params.id);
+    const machine = await Machine.findOne({ _id: req.params.id, owner: req.user._id });
     if (!machine) throw new HttpError(404, 'Machine not found.');
 
-    const records = await HarvestRecord.find({ machine: machine._id })
+    const records = await HarvestRecord.find({ owner: req.user._id, machine: machine._id })
       .select('harvestDate acres totalMachineAmount totalFarmerAmount')
       .lean();
-    const expenses = await Expense.find({ machine: machine._id, isArchived: false }).select('amount category').lean();
+    const expenses = await Expense.find({ owner: req.user._id, machine: machine._id, isArchived: false })
+      .select('amount category')
+      .lean();
     const expensesTotal = round2(sum(expenses, 'amount'));
-    const settlement = await MachineSettlement.findOne({ machine: machine._id }).lean();
+    const settlement = await MachineSettlement.findOne({ owner: req.user._id, machine: machine._id }).lean();
 
     const isRented = machine.ownership === 'RENTED';
     const grossMachineAmount = round2(sum(records, 'totalMachineAmount'));
@@ -166,7 +176,7 @@ router.get(
   '/:id/settlements',
   asyncHandler(async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(400, 'Invalid machine id.');
-    const settlements = await MachineSettlement.find({ machine: req.params.id }).sort({ createdAt: -1 });
+    const settlements = await MachineSettlement.find({ owner: req.user._id, machine: req.params.id }).sort({ createdAt: -1 });
     res.json(settlements);
   })
 );

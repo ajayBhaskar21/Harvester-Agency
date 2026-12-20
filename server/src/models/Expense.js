@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 
 const expenseSchema = new mongoose.Schema(
   {
+    owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     machine: { type: mongoose.Schema.Types.ObjectId, ref: 'Machine', required: true, index: true },
     category: {
       type: String,

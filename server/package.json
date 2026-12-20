@@ -9,6 +9,7 @@
     "dev": "node --watch src/index.js",
     "seed": "node src/seed.js",
     "reset-data": "node src/resetData.js",
+    "migrate-owners": "node src/migrateOwners.js",
     "sync-sheet": "node src/syncSheet.js"
   },
   "dependencies": {

@@ -32,10 +32,10 @@ function parseMoney(value, label, { allowZero = true } = {}) {
   return round2(n);
 }
 
-async function resolveFarmer(body) {
+async function resolveFarmer(body, ownerId) {
   if (body.farmerId) {
     if (!mongoose.isValidObjectId(body.farmerId)) throw new HttpError(400, 'Invalid farmer.');
-    const farmer = await Farmer.findById(body.farmerId);
+    const farmer = await Farmer.findOne({ _id: body.farmerId, owner: ownerId });
     if (!farmer) throw new HttpError(404, 'Farmer not found.');
     if (farmer.isArchived) throw new HttpError(400, 'This farmer is archived. Restore the farmer first.');
     return farmer;
@@ -43,9 +43,14 @@ async function resolveFarmer(body) {
   const nf = body.newFarmer || {};
   const phone = digitsOnly(nf.phone);
   if (!phone || phone.length < 10) throw new HttpError(400, 'Select a farmer or enter a new farmer phone number (at least 10 digits).');
-  const existing = await Farmer.findOne({ phone, isArchived: false });
+  const existing = await Farmer.findOne({ owner: ownerId, phone, isArchived: false });
   if (existing) return existing;
-  return Farmer.create({ name: String(nf.name || '').trim(), phone, village: String(nf.village || '').trim() });
+  return Farmer.create({
+    owner: ownerId,
+    name: String(nf.name || '').trim(),
+    phone,
+    village: String(nf.village || '').trim(),
+  });
 }
 
 function validateFinancials(body, machine) {
@@ -74,8 +79,10 @@ function validateFinancials(body, machine) {
   };
 }
 
-async function populateRecord(id) {
-  return HarvestRecord.findById(id).populate('farmer', 'name phone village isArchived').populate('machine', 'name ownership ownerName ownerPhone pricingType rate status');
+async function populateRecord(id, ownerId) {
+  return HarvestRecord.findOne({ _id: id, owner: ownerId })
+    .populate('farmer', 'name phone village isArchived')
+    .populate('machine', 'name ownership ownerName ownerPhone pricingType rate status');
 }
 
 /* ------------------------------- List ---------------------------------- */
@@ -84,7 +91,7 @@ router.get(
   '/',
   asyncHandler(async (req, res) => {
     const { paymentStatus, recordStatus, farmerId, machineId, q, from, to } = req.query;
-    const filter = {};
+    const filter = { owner: req.user._id };
     if (['UNPAID', 'PARTIAL', 'PAID'].includes(paymentStatus)) filter.paymentStatus = paymentStatus;
     if (['OPEN', 'CLOSED'].includes(recordStatus)) filter.recordStatus = recordStatus;
     if (mongoose.isValidObjectId(farmerId)) filter.farmer = farmerId;
@@ -97,8 +104,8 @@ router.get(
     if (q && String(q).trim()) {
       const rx = new RegExp(String(q).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
       const [farmers, machines] = await Promise.all([
-        Farmer.find({ $or: [{ name: rx }, { phone: rx }, { village: rx }] }).select('_id').lean(),
-        Machine.find({ $or: [{ name: rx }, { ownerName: rx }] }).select('_id').lean(),
+        Farmer.find({ owner: req.user._id, $or: [{ name: rx }, { phone: rx }, { village: rx }] }).select('_id').lean(),
+        Machine.find({ owner: req.user._id, $or: [{ name: rx }, { ownerName: rx }] }).select('_id').lean(),
       ]);
       filter.$or = [
         { recordCode: rx },
@@ -119,7 +126,7 @@ router.get(
 router.get(
   '/pending-payments',
   asyncHandler(async (req, res) => {
-    const records = await HarvestRecord.find({ recordStatus: 'OPEN', farmerPendingAmount: { $gt: 0 } })
+    const records = await HarvestRecord.find({ owner: req.user._id, recordStatus: 'OPEN', farmerPendingAmount: { $gt: 0 } })
       .populate('farmer', 'name phone village')
       .populate('machine', 'name ownership ownerName')
       .sort({ harvestDate: 1, createdAt: 1 })
@@ -138,18 +145,19 @@ router.post(
   asyncHandler(async (req, res) => {
     const body = req.body || {};
     if (!mongoose.isValidObjectId(body.machineId)) throw new HttpError(400, 'Select a machine.');
-    const machine = await Machine.findById(body.machineId);
+    const machine = await Machine.findOne({ _id: body.machineId, owner: req.user._id });
     if (!machine) throw new HttpError(404, 'Machine not found.');
     if (machine.isArchived) throw new HttpError(400, 'This machine is archived. Restore it first.');
 
-    const farmer = await resolveFarmer(body);
+    const farmer = await resolveFarmer(body, req.user._id);
     const fin = validateFinancials(body, machine);
 
     let created = null;
     for (let attempt = 0; attempt < 5 && !created; attempt += 1) {
       try {
-        const recordCode = await nextRecordCode();
+        const recordCode = await nextRecordCode(req.user._id);
         created = await HarvestRecord.create({
+          owner: req.user._id,
           recordCode,
           farmer: farmer._id,
           machine: machine._id,
@@ -178,7 +186,7 @@ router.post(
 
     await recalcFarmer(farmer._id);
     await syncSettlement(machine._id);
-    res.status(201).json(await populateRecord(created._id));
+    res.status(201).json(await populateRecord(created._id, req.user._id));
   })
 );
 
@@ -188,9 +196,12 @@ router.get(
   '/:id',
   asyncHandler(async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(400, 'Invalid record id.');
-    const record = await populateRecord(req.params.id);
+    const record = await populateRecord(req.params.id, req.user._id);
     if (!record) throw new HttpError(404, 'Harvest record not found.');
-    const payments = await FarmerPayment.find({ harvestRecord: record._id }).sort({ paidAt: -1, createdAt: -1 });
+    const payments = await FarmerPayment.find({ owner: req.user._id, harvestRecord: record._id }).sort({
+      paidAt: -1,
+      createdAt: -1,
+    });
     res.json({ ...record.toObject(), daysSinceHarvest: daysSince(record.harvestDate), payments });
   })
 );
@@ -201,7 +212,7 @@ router.put(
   '/:id',
   asyncHandler(async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(400, 'Invalid record id.');
-    const record = await HarvestRecord.findById(req.params.id);
+    const record = await HarvestRecord.findOne({ _id: req.params.id, owner: req.user._id });
     if (!record) throw new HttpError(404, 'Harvest record not found.');
     if (record.recordStatus === 'CLOSED') {
       throw new HttpError(409, 'Closed records cannot be edited.');
@@ -213,17 +224,17 @@ router.put(
     let farmerId = record.farmer;
     if (body.farmerId !== undefined && String(body.farmerId) !== String(record.farmer)) {
       if (!mongoose.isValidObjectId(body.farmerId)) throw new HttpError(400, 'Invalid farmer.');
-      const farmer = await Farmer.findById(body.farmerId);
+      const farmer = await Farmer.findOne({ _id: body.farmerId, owner: req.user._id });
       if (!farmer) throw new HttpError(404, 'Farmer not found.');
       if (farmer.isArchived) throw new HttpError(400, 'This farmer is archived.');
       farmerId = farmer._id;
     }
 
     let machineId = record.machine;
-    let machine = await Machine.findById(record.machine);
+    let machine = await Machine.findOne({ _id: record.machine, owner: req.user._id });
     if (body.machineId !== undefined && String(body.machineId) !== String(record.machine)) {
       if (!mongoose.isValidObjectId(body.machineId)) throw new HttpError(400, 'Invalid machine.');
-      const next = await Machine.findById(body.machineId);
+      const next = await Machine.findOne({ _id: body.machineId, owner: req.user._id });
       if (!next) throw new HttpError(404, 'Machine not found.');
       if (next.isArchived) throw new HttpError(400, 'This machine is archived.');
       machineId = next._id;
@@ -266,7 +277,7 @@ router.put(
     if (String(oldFarmer) !== String(record.farmer)) await recalcFarmer(record.farmer);
     await syncSettlement(oldMachine);
     if (String(oldMachine) !== String(machineId)) await syncSettlement(machineId);
-    res.json(await populateRecord(record._id));
+    res.json(await populateRecord(record._id, req.user._id));
   })
 );
 
@@ -276,7 +287,7 @@ router.patch(
   '/:id/close',
   asyncHandler(async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(400, 'Invalid record id.');
-    const record = await HarvestRecord.findById(req.params.id);
+    const record = await HarvestRecord.findOne({ _id: req.params.id, owner: req.user._id });
     if (!record) throw new HttpError(404, 'Harvest record not found.');
     if (record.recordStatus === 'CLOSED') throw new HttpError(400, 'Record is already closed.');
 
@@ -298,7 +309,7 @@ router.patch(
     record.closedAt = new Date();
     await record.save();
     await recalcFarmer(record.farmer);
-    res.json(await populateRecord(record._id));
+    res.json(await populateRecord(record._id, req.user._id));
   })
 );
 
@@ -308,9 +319,12 @@ router.get(
   '/:id/payments',
   asyncHandler(async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(400, 'Invalid record id.');
-    const record = await HarvestRecord.findById(req.params.id).select('_id');
+    const record = await HarvestRecord.findOne({ _id: req.params.id, owner: req.user._id }).select('_id');
     if (!record) throw new HttpError(404, 'Harvest record not found.');
-    const payments = await FarmerPayment.find({ harvestRecord: record._id }).sort({ paidAt: -1, createdAt: -1 });
+    const payments = await FarmerPayment.find({ owner: req.user._id, harvestRecord: record._id }).sort({
+      paidAt: -1,
+      createdAt: -1,
+    });
     res.json(payments);
   })
 );
@@ -323,13 +337,13 @@ router.post(
     const idempotencyKey = body.idempotencyKey ? String(body.idempotencyKey).trim() : '';
     if (!idempotencyKey) throw new HttpError(400, 'idempotencyKey is required to prevent duplicate payments.');
 
-    const record = await HarvestRecord.findById(req.params.id);
+    const record = await HarvestRecord.findOne({ _id: req.params.id, owner: req.user._id });
     if (!record) throw new HttpError(404, 'Harvest record not found.');
 
     // Duplicate submission with the same key returns the original result.
-    const existing = await FarmerPayment.findOne({ idempotencyKey });
+    const existing = await FarmerPayment.findOne({ owner: req.user._id, idempotencyKey });
     if (existing) {
-      const fresh = await populateRecord(record._id);
+      const fresh = await populateRecord(record._id, req.user._id);
       return res.status(200).json({ duplicate: true, payment: existing, record: fresh });
     }
 
@@ -349,6 +363,7 @@ router.post(
     let payment;
     try {
       payment = await FarmerPayment.create({
+        owner: req.user._id,
         harvestRecord: record._id,
         farmer: record.farmer,
         amount: cleanAmount,
@@ -360,8 +375,10 @@ router.post(
       });
     } catch (err) {
       if (err?.code === 11000) {
-        const dup = await FarmerPayment.findOne({ idempotencyKey });
-        return res.status(200).json({ duplicate: true, payment: dup, record: await populateRecord(record._id) });
+        const dup = await FarmerPayment.findOne({ owner: req.user._id, idempotencyKey });
+        return res
+          .status(200)
+          .json({ duplicate: true, payment: dup, record: await populateRecord(record._id, req.user._id) });
       }
       throw err;
     }
@@ -372,7 +389,7 @@ router.post(
     await record.save();
     await recalcFarmer(record.farmer);
 
-    res.status(201).json({ payment, record: await populateRecord(record._id) });
+    res.status(201).json({ payment, record: await populateRecord(record._id, req.user._id) });
   })
 );
 
@@ -382,7 +399,7 @@ router.post(
   '/:id/whatsapp',
   asyncHandler(async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(400, 'Invalid record id.');
-    const record = await HarvestRecord.findById(req.params.id)
+    const record = await HarvestRecord.findOne({ _id: req.params.id, owner: req.user._id })
       .populate('farmer', 'name phone village')
       .populate('machine', 'name ownership');
     if (!record) throw new HttpError(404, 'Harvest record not found.');
@@ -430,7 +447,9 @@ router.get(
   '/:id/whatsapp-history',
   asyncHandler(async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) throw new HttpError(400, 'Invalid record id.');
-    const record = await HarvestRecord.findById(req.params.id).select('whatsappMessages recordCode');
+    const record = await HarvestRecord.findOne({ _id: req.params.id, owner: req.user._id }).select(
+      'whatsappMessages recordCode'
+    );
     if (!record) throw new HttpError(404, 'Harvest record not found.');
     const messages = [...record.whatsappMessages].reverse(); // newest first
     res.json({ recordCode: record.recordCode, total: messages.length, messages });

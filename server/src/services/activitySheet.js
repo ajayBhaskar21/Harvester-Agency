@@ -1,5 +1,6 @@
 import HarvestRecord from '../models/HarvestRecord.js';
 import SheetSync from '../models/SheetSync.js';
+import User from '../models/User.js';
 import { formatDateTime } from '../utils/helpers.js';
 
 /** True for a real calendar date in YYYY-MM-DD form. */
@@ -17,15 +18,16 @@ export function localDateStr(d = new Date()) {
 }
 
 /**
- * Harvest activity for one day (by createdAt): each entry has the record id and its sheet row
- * [date & time, farmer name, phone, acres, amount, machine name].
+ * Harvest activity for one day and one admin (by createdAt): each entry has the record id and
+ * its sheet row [date & time, farmer name, phone, acres, amount, machine name].
  */
-export async function buildEntriesForDay(dateStr) {
+export async function buildEntriesForDay(dateStr, ownerId) {
+  if (!ownerId) throw new Error('ownerId is required.');
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || ''));
   if (!m) throw new Error('Use date format YYYY-MM-DD.');
   const start = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 0, 0, 0, 0);
   const end = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 23, 59, 59, 999);
-  const records = await HarvestRecord.find({ createdAt: { $gte: start, $lte: end } })
+  const records = await HarvestRecord.find({ owner: ownerId, createdAt: { $gte: start, $lte: end } })
     .populate('farmer', 'name phone')
     .populate('machine', 'name')
     .sort({ createdAt: 1, _id: 1 })
@@ -69,16 +71,17 @@ async function postRows(rows) {
 }
 
 /**
- * Send one day's harvest activity to the Google Sheet webhook (Apps Script).
- * Only records not yet sent for that day are posted, so a late record is added
+ * Send one admin's harvest activity for one day to the Google Sheet webhook (Apps Script).
+ * Only records not yet sent for that day by that admin are posted, so a late record is added
  * without repeating earlier rows. The day is marked SENT only after the webhook accepts.
  */
-export async function syncDay(dateStr, { force = false } = {}) {
+export async function syncDay(dateStr, { force = false, ownerId } = {}) {
+  if (!ownerId) throw new Error('ownerId is required.');
   const date = dateStr || localDateStr();
   if (!isValidDateStr(date)) throw new Error('Use date format YYYY-MM-DD.');
 
-  const existing = await SheetSync.findOne({ date }).lean();
-  const entries = await buildEntriesForDay(date);
+  const existing = await SheetSync.findOne({ owner: ownerId, date }).lean();
+  const entries = await buildEntriesForDay(date, ownerId);
   if (!process.env.GOOGLE_SHEET_WEBHOOK_URL) {
     return { date, status: 'NOT_CONFIGURED', rows: entries.length };
   }
@@ -101,15 +104,15 @@ export async function syncDay(dateStr, { force = false } = {}) {
     await postRows(pending.map((e) => e.row));
     const allIds = [...new Set([...(force ? [] : sentIds), ...pending.map((e) => e.id)])];
     const saved = await SheetSync.findOneAndUpdate(
-      { date },
-      { date, status: 'SENT', rows: entries.length, recordIds: allIds, error: '', syncedAt: new Date() },
+      { owner: ownerId, date },
+      { owner: ownerId, date, status: 'SENT', rows: entries.length, recordIds: allIds, error: '', syncedAt: new Date() },
       { upsert: true, new: true }
     );
     return { date, status: 'SENT', rows: entries.length, added: pending.length, syncedAt: saved.syncedAt };
   } catch (err) {
     await SheetSync.findOneAndUpdate(
-      { date },
-      { date, status: 'FAILED', rows: entries.length, recordIds: sentIds, error: err.message, syncedAt: new Date() },
+      { owner: ownerId, date },
+      { owner: ownerId, date, status: 'FAILED', rows: entries.length, recordIds: sentIds, error: err.message, syncedAt: new Date() },
       { upsert: true }
     );
     throw err;
@@ -121,8 +124,8 @@ let busy = false;
 
 /**
  * Check every minute. After SHEET_SYNC_HOUR (default 22 = 10 PM, server local time),
- * send that day's new activity rows. Records added later that day are sent on a later
- * check, because each record is tracked by its id.
+ * send each admin's new activity rows for the day. Records added later that day are sent
+ * on a later check, because each record is tracked by its id.
  */
 export function startActivitySheetScheduler() {
   if (timer) return;
@@ -137,9 +140,15 @@ export function startActivitySheetScheduler() {
     const date = localDateStr(now);
     busy = true;
     try {
-      const result = await syncDay(date);
-      if (result.status === 'SENT') {
-        console.log(`[sheet] Activity log for ${date}: ${result.status} (${result.added} new row(s), ${result.rows} total)`);
+      const users = await User.find().select('_id name').lean();
+      for (const user of users) {
+        const result = await syncDay(date, { ownerId: user._id });
+        if (result.status === 'SENT') {
+          console.log(
+            `[sheet] Activity log for ${date} (${user.name || user._id}): ${result.status} ` +
+              `(${result.added} new row(s), ${result.rows} total)`
+          );
+        }
       }
     } catch (err) {
       console.error(`[sheet] Activity log failed for ${date}: ${err.message}`);

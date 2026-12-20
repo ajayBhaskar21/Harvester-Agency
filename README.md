@@ -52,13 +52,32 @@ Login with the admin phone and password from `ADMIN_PHONE` and `ADMIN_PASSWORD` 
 
 On first start the server creates only the admin account. Demo data (3 machines, 4 farmers, 6 records, expenses, payments, settlements) is added only when you run `npm run seed`.
 
+## Multiple admins
+
+Each admin has a private workspace. Farmers, machines, harvest records, expenses, payments, settlements and the activity log of one admin are not visible to another admin. Record codes start again for each admin (`HR001`, `HR002`, ...).
+
+Create another admin from the `server` folder:
+
+```bash
+node src/addAdmin.js "Second Admin" "9876500009" "UseAStrongPassword"
+```
+
+The `ADMIN_PHONE` and `ADMIN_PASSWORD` in `.env` create only the first admin. To remove an admin, delete the user in the `users` collection.
+
+Data created before this change is assigned to the first admin. Run the one-time migration after you update an existing database:
+
+```bash
+cd server && npm run migrate-owners
+```
+
 **Database:** set `MONGODB_URI` in `server/.env` to a local MongoDB or MongoDB Atlas cluster. Use a single slash before the database name, for example `mongodb+srv://user:pass@cluster.mongodb.net/harvester_agency`. The server also corrects an extra slash or a missing database name automatically. If MongoDB is unreachable and `ALLOW_MEMORY_DB=true`, the server starts a temporary in-memory MongoDB (data is lost when the server stops) — meant for local dev only.
 
 Useful commands:
 
 ```bash
 cd server && npm run seed          # create admin + demo data (only when DB is empty)
-cd server && npm run reset-data    # delete all data, keep admin login
+cd server && npm run reset-data    # delete all data, keep admin logins
+cd server && npm run migrate-owners  # one-time: give old data an owner (first admin)
 cd server && npm run sync-sheet    # send today's activity to the Google Sheet now
 cd server && npm run sync-sheet -- 2026-12-19 --force   # re-send all rows of a date (adds duplicates)
 cd client && npm run build         # production build into client/dist
@@ -82,7 +101,9 @@ The farmer message has no record number. It shows the harvest date and time.
 
 ## Google Sheet daily activity log
 
-Every day after `SHEET_SYNC_HOUR` (server local time, default `22` = 10 PM), the server appends that day's new harvest records to a Google Sheet. Columns: **Date & Time, Farmer Name, Phone, Acres, Amount, Machine Name**.
+Every day after `SHEET_SYNC_HOUR` (server local time, default `22` = 10 PM), the server appends that day's new harvest records of each admin to a Google Sheet. Columns: **Date & Time, Farmer Name, Phone, Acres, Amount, Machine Name**.
+
+The webhook URL and secret are set once in `server/.env`, so all admins send rows to the same sheet. Each admin's sent records are tracked separately. To use a different sheet for each admin, add a per-admin webhook setting.
 
 The server remembers each record it has sent, so it adds only new rows. A record added after the daily run is sent on the next check (within about one minute). If the webhook fails, the rows are retried. A day with no records adds no rows. The reply of the webhook is checked, so a wrong secret marks the sync as FAILED.
 
@@ -174,7 +195,9 @@ server/
     services/             activitySheet.js (daily Google Sheet sync + scheduler)
     routes/               auth, dashboard, farmers, machines, harvestRecords, settlements, expenses, activityLog
     seed.js               admin + demo data (npm run seed)
-    resetData.js          delete all data, keep admin login (npm run reset-data)
+    resetData.js          delete all data, keep admin logins (npm run reset-data)
+    migrateOwners.js      one-time owner migration for old data (npm run migrate-owners)
+    addAdmin.js           create another admin user
     syncSheet.js          manual Google Sheet sync (npm run sync-sheet)
     index.js              Express app
 client/
