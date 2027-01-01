@@ -12,7 +12,6 @@ async function start() {
   const host = process.env.HOST || (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1');
   app.listen(port, host, () => {
     console.log(`[server] API listening on http://${host}:${port}`);
-    console.log(`[server] Login: phone ${process.env.ADMIN_PHONE || '9876543210'} / password ${process.env.ADMIN_PASSWORD || 'admin123'}`);
   });
   startActivitySheetScheduler();
 }
