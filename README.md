@@ -48,9 +48,9 @@ npm install
 npm run dev        # http://127.0.0.1:5173
 ```
 
-Login with the admin phone and password from `ADMIN_PHONE` and `ADMIN_PASSWORD` in `server/.env` (defaults: `9876543210` / `admin123`).
+Set `ADMIN_PHONE` and `ADMIN_PASSWORD` in `server/.env` before starting with an empty database. The server will not create an initial administrator unless both are configured; existing accounts remain available if these variables are unset.
 
-On first start the server creates only the admin account. No demo data is created.
+On first start, with both credentials configured, the server creates only the admin account. No demo data is created.
 
 ## Multiple admins
 
@@ -62,7 +62,7 @@ Create another admin from the `server` folder:
 node src/addAdmin.js "Second Admin" "9876500009" "UseAStrongPassword"
 ```
 
-The `ADMIN_PHONE` and `ADMIN_PASSWORD` in `.env` create only the first admin. To remove an admin, delete the user in the `users` collection.
+The `ADMIN_PHONE` and `ADMIN_PASSWORD` in `.env` create only the first admin. Choose a unique phone number and a strong password, and do not commit the `.env` file. To remove an admin, delete the user in the `users` collection.
 
 ## Super admin portal
 
